@@ -1,0 +1,165 @@
+package com.dmztaditya.xperiamusic
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
+
+enum class Page(val title: String, val icon: ImageVector, val color: Long) {
+    HOME("Beranda", Icons.Rounded.Dashboard, 0xFF673AB7),
+    QUEUE("Antrian pemutaran", Icons.Rounded.QueueMusic, 0xFFFF9800),
+    PLAYLISTS("Daftar putar", Icons.Rounded.FormatListBulleted, 0xFF4285F4),
+    ARTISTS("Artis", Icons.Rounded.AccountCircle, 0xFFE53935),
+    ALBUMS("Album", Icons.Rounded.Album, 0xFF4285F4),
+    SONGS("Lagu", Icons.Rounded.MusicNote, 0xFFFF9800),
+    GENRES("Genre", Icons.Rounded.Piano, 0xFF673AB7),
+    FOLDERS("Folder", Icons.Rounded.Folder, 0xFFE5B81E),
+    SETTINGS("Setelan", Icons.Rounded.Settings, 0xFF4285F4),
+    SEARCH("Cari", Icons.Rounded.Search, 0xFF616161)
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun App(vm: PlayerViewModel, granted: Boolean, askPermission: () -> Unit) {
+    var page by rememberSaveable { mutableStateOf(Page.HOME) }
+    var group by rememberSaveable { mutableStateOf<String?>(null) }
+    var nowPlaying by rememberSaveable { mutableStateOf(false) }
+    var adding by remember { mutableStateOf<Song?>(null) }
+    val drawer = rememberDrawerState(DrawerValue.Closed)
+    val scope = rememberCoroutineScope()
+    fun go(p: Page) { page = p; group = null; nowPlaying = false }
+
+    BackHandler(enabled = page != Page.HOME) { if (group != null) group = null else go(Page.HOME) }
+    BackHandler(enabled = nowPlaying) { nowPlaying = false }
+    BackHandler(enabled = drawer.isOpen) { scope.launch { drawer.close() } }
+
+    ModalNavigationDrawer(
+        drawerState = drawer,
+        gesturesEnabled = !nowPlaying,
+        drawerContent = {
+            ModalDrawerSheet(Modifier.width(300.dp)) {
+                LazyColumn {
+                    items(Page.entries.filter { it != Page.SEARCH }) { p ->
+                        if (p == Page.SETTINGS) HorizontalDivider()
+                        NavigationDrawerItem(
+                            label = { Text(p.title) },
+                            icon = { Icon(p.icon, null, tint = Color(p.color)) },
+                            selected = p == page,
+                            onClick = { go(p); scope.launch { drawer.close() } }
+                        )
+                    }
+                }
+            }
+        }
+    ) {
+        Box(Modifier.fillMaxSize()) {
+            Scaffold(
+                topBar = {
+                    if (page != Page.HOME) TopAppBar(
+                        title = { Text(group?.substringAfterLast('/') ?: page.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        navigationIcon = {
+                            IconButton(onClick = { scope.launch { drawer.open() } }) { Icon(Icons.Rounded.Menu, "Menu") }
+                        },
+                        actions = { IconButton(onClick = { go(Page.SEARCH) }) { Icon(Icons.Rounded.Search, "Cari") } }
+                    )
+                },
+                bottomBar = { MiniPlayer(vm) { nowPlaying = true } },
+                floatingActionButton = {
+                    if (page == Page.HOME) FloatingActionButton(
+                        onClick = { vm.play(vm.songs, vm.songs.indices.randomOrNull() ?: 0, shuffled = true) },
+                        containerColor = Purple, contentColor = Color.White
+                    ) { Icon(Icons.Rounded.Shuffle, "Acak semua") }
+                }
+            ) { pad ->
+                val top = if (page == Page.HOME) 0.dp else pad.calculateTopPadding()
+                Box(Modifier.fillMaxSize().padding(top = top, bottom = pad.calculateBottomPadding())) {
+                    if (!granted) {
+                        Column(Modifier.align(Alignment.Center).padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text("Izinkan akses audio agar lagu di HP bisa dipindai.")
+                            Button(onClick = askPermission) { Text("Beri izin") }
+                        }
+                    } else when (page) {
+                        Page.HOME -> Home(vm, { scope.launch { drawer.open() } }, { go(Page.SEARCH) }, { go(Page.QUEUE) }, { adding = it })
+                        Page.QUEUE -> Songs(vm, vm.queue) { adding = it }
+                        Page.SONGS -> Songs(vm, vm.songs) { adding = it }
+                        Page.SEARCH -> Search(vm) { adding = it }
+                        Page.SETTINGS -> Settings(vm)
+                        else -> {
+                            val groups: Map<String, List<Song>> = when (page) {
+                                Page.PLAYLISTS -> vm.playlists.mapValues { vm.songsOf(it.value) }
+                                Page.ARTISTS -> vm.songs.groupBy { it.artist }
+                                Page.ALBUMS -> vm.songs.groupBy { it.album }
+                                Page.GENRES -> vm.songs.groupBy { it.genre }
+                                else -> vm.songs.groupBy { it.folder }
+                            }
+                            val selected = group
+                            if (selected != null) Songs(vm, groups[selected].orEmpty()) { adding = it }
+                            else Groups(groups, page) { group = it }
+                        }
+                    }
+                }
+            }
+            if (nowPlaying) NowPlaying(vm, { nowPlaying = false }, { go(Page.SEARCH) }, { go(Page.QUEUE) }, { adding = it })
+        }
+    }
+    adding?.let { PlaylistDialog(vm, it) { adding = null } }
+}
+
+@Composable
+private fun Songs(vm: PlayerViewModel, list: List<Song>, add: (Song) -> Unit) {
+    if (list.isEmpty()) Text("Belum ada lagu di sini.", Modifier.padding(24.dp))
+    LazyColumn(Modifier.fillMaxSize()) {
+        itemsIndexed(list) { i, s -> SongRow(s, { vm.play(list, i) }) { add(s) } }
+    }
+}
+
+@Composable
+private fun Groups(groups: Map<String, List<Song>>, page: Page, open: (String) -> Unit) {
+    LazyColumn(Modifier.fillMaxSize()) {
+        items(groups.keys.sortedBy { it.lowercase() }) { key ->
+            Row(Modifier.fillMaxWidth().clickable { open(key) }.padding(16.dp, 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (page == Page.ALBUMS) Art(groups[key]?.firstOrNull(), Modifier.size(56.dp), badge = true)
+                else Icon(page.icon, null, Modifier.size(32.dp), tint = Color(page.color))
+                Column(Modifier.padding(start = 16.dp)) {
+                    Text(key.substringAfterLast('/'), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("${groups[key].orEmpty().size} lagu", color = Color.Gray)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Search(vm: PlayerViewModel, add: (Song) -> Unit) {
+    var query by rememberSaveable { mutableStateOf("") }
+    Column {
+        OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(16.dp), label = { Text("Judul, artis, atau album") }, singleLine = true)
+        Songs(vm, vm.songs.filter { "${it.title} ${it.artist} ${it.album}".contains(query, ignoreCase = true) }, add)
+    }
+}
+
+@Composable
+private fun Settings(vm: PlayerViewModel) {
+    val output by AudioStatus.state.collectAsState()
+    Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("${vm.songs.size} lagu terpindai")
+        Button(onClick = { vm.scan() }) { Text("Pindai ulang") }
+        Text("DAC USB: ${output.usbName ?: "tidak terhubung"}")
+        Text("Mode bit-perfect butuh Android 14 atau lebih baru dan DAC yang didukung sistem. HP ini: Android ${android.os.Build.VERSION.RELEASE}.")
+        Text("Di mode Direct volume aplikasi tidak diterapkan. Kecilkan volume DAC sebelum memutar.")
+    }
+}
