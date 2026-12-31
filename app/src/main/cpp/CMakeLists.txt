@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.22.1)
+project(xperiaeq LANGUAGES CXX)
+add_library(xperiaeq SHARED eq_jni.cpp)
+target_compile_features(xperiaeq PRIVATE cxx_std_17)
+target_compile_options(xperiaeq PRIVATE -O2)

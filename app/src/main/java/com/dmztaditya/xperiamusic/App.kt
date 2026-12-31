@@ -38,18 +38,20 @@ fun App(vm: PlayerViewModel, granted: Boolean, askPermission: () -> Unit) {
     var page by rememberSaveable { mutableStateOf(Page.HOME) }
     var group by rememberSaveable { mutableStateOf<String?>(null) }
     var nowPlaying by rememberSaveable { mutableStateOf(false) }
+    var equalizer by rememberSaveable { mutableStateOf(false) }
     var adding by remember { mutableStateOf<Song?>(null) }
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
-    fun go(p: Page) { page = p; group = null; nowPlaying = false }
+    fun go(p: Page) { page = p; group = null; nowPlaying = false; equalizer = false }
 
     BackHandler(enabled = page != Page.HOME) { if (group != null) group = null else go(Page.HOME) }
     BackHandler(enabled = nowPlaying) { nowPlaying = false }
     BackHandler(enabled = drawer.isOpen) { scope.launch { drawer.close() } }
+    BackHandler(enabled = equalizer) { equalizer = false }
 
     ModalNavigationDrawer(
         drawerState = drawer,
-        gesturesEnabled = !nowPlaying,
+        gesturesEnabled = !nowPlaying && !equalizer,
         drawerContent = {
             ModalDrawerSheet(Modifier.width(300.dp)) {
                 LazyColumn {
@@ -97,7 +99,7 @@ fun App(vm: PlayerViewModel, granted: Boolean, askPermission: () -> Unit) {
                         Page.QUEUE -> Songs(vm, vm.queue) { adding = it }
                         Page.SONGS -> Songs(vm, vm.songs) { adding = it }
                         Page.SEARCH -> Search(vm) { adding = it }
-                        Page.SETTINGS -> Settings(vm)
+                        Page.SETTINGS -> Settings(vm) { equalizer = true }
                         else -> {
                             val groups: Map<String, List<Song>> = when (page) {
                                 Page.PLAYLISTS -> vm.playlists.mapValues { vm.songsOf(it.value) }
@@ -114,6 +116,7 @@ fun App(vm: PlayerViewModel, granted: Boolean, askPermission: () -> Unit) {
                 }
             }
             if (nowPlaying) NowPlaying(vm, { nowPlaying = false }, { go(Page.SEARCH) }, { go(Page.QUEUE) }, { adding = it })
+            if (equalizer) EqualizerScreen({ equalizer = false }, { go(Page.SEARCH) })
         }
     }
     adding?.let { PlaylistDialog(vm, it) { adding = null } }
@@ -153,9 +156,10 @@ private fun Search(vm: PlayerViewModel, add: (Song) -> Unit) {
 }
 
 @Composable
-private fun Settings(vm: PlayerViewModel) {
+private fun Settings(vm: PlayerViewModel, openEqualizer: () -> Unit) {
     val output by AudioStatus.state.collectAsState()
     Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Button(onClick = openEqualizer, modifier = Modifier.fillMaxWidth()) { Text("Equalizer") }
         Text("${vm.songs.size} lagu terpindai")
         Button(onClick = { vm.scan() }) { Text("Pindai ulang") }
         Text("DAC USB: ${output.usbName ?: "tidak terhubung"}")

@@ -18,17 +18,26 @@ import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 
 class PlaybackService : MediaSessionService() {
     private var session: MediaSession? = null
     private var devices: AudioDeviceCallback? = null
 
+    private val scope = MainScope()
+
     override fun onCreate() {
         super.onCreate()
+        Eq.init(this)
         val renderers = object : DefaultRenderersFactory(this) {
             override fun buildAudioSink(
                 context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean
-            ): AudioSink = BitPerfectSink(context, DefaultAudioSink.Builder(context).setEnableFloatOutput(true).build())
+            ): AudioSink = BitPerfectSink(context, EqSink(DefaultAudioSink.Builder(context).setEnableFloatOutput(true).build()))
         }
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
             .setEnableDecoderFallback(true)
@@ -75,6 +84,16 @@ class PlaybackService : MediaSessionService() {
         }
         am.registerAudioDeviceCallback(devices, null)
         refresh()
+
+        // Susun ulang jalur audio hanya saat EQ dinyalakan atau dimatikan
+        scope.launch {
+            Eq.state.map { it.preset != EQ_OFF }.distinctUntilChanged().drop(1).collect {
+                if (player.playbackState != Player.STATE_IDLE && AudioStatus.state.value.directBits == 0) {
+                    player.stop()
+                    player.prepare()
+                }
+            }
+        }
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo) = session
@@ -85,6 +104,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        scope.cancel()
         getSystemService(AudioManager::class.java).unregisterAudioDeviceCallback(devices)
         session?.run {
             player.release()

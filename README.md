@@ -8,6 +8,7 @@ Pemutar musik lokal Android (Kotlin, Jetpack Compose, Media3).
 3. Di bagian **Artifacts**, unduh `app-debug`, ekstrak ZIP, lalu pasang `app-debug.apk`.
 
 ## Audio
+- Equalizer 5-band + Clear Bass (C++). Boost besar pada lagu yang sudah keras akan menimbulkan saturasi dari soft clipper.
 - Format: FLAC, MP3, WAV, ALAC, M4A.
 - USB bit-perfect hanya aktif di Android 14+ bila DAC menyediakan sample rate berkas tersebut.
 - Sumber 32-bit yang didekode sebagai float tidak bit-perfect penuh (presisi 24-bit).

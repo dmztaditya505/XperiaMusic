@@ -38,6 +38,9 @@ jobs:
           git add -f gradlew gradlew.bat gradle/wrapper app/debug.keystore
           git diff --cached --quiet || (git commit -m "Tambah Gradle Wrapper dan kunci debug" && git push) || echo "Lewati penyimpanan"
 
+      - name: Pasang NDK dan CMake
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.0.12077973" "cmake;3.22.1"'
+
       - name: Rakit APK
         run: ./gradlew assembleDebug --stacktrace
 
