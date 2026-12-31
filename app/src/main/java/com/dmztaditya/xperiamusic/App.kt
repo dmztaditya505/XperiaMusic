@@ -2,6 +2,8 @@ package com.dmztaditya.xperiamusic
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -158,8 +160,35 @@ private fun Search(vm: PlayerViewModel, add: (Song) -> Unit) {
 @Composable
 private fun Settings(vm: PlayerViewModel, openEqualizer: () -> Unit) {
     val output by AudioStatus.state.collectAsState()
-    Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Button(onClick = openEqualizer, modifier = Modifier.fillMaxWidth()) { Text("Equalizer") }
+    val eq by Eq.state.collectAsState()
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Text("Audio", color = Purple)
+        if (output.directBits > 0) {
+            Text("USB DAC Direct aktif: Equalizer dan Vacuum Tube di-bypass.", color = Purple)
+        }
+        Card(Modifier.fillMaxWidth().clickable(onClick = openEqualizer)) {
+            Column(Modifier.padding(16.dp)) {
+                Text("Equalizer")
+                Text("Preset: ${eq.preset}", color = Color.Gray)
+            }
+        }
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Vacuum Tube (Suara Hangat Analog)", Modifier.weight(1f))
+                    Switch(checked = eq.tube, onCheckedChange = { Eq.setTube(it) })
+                }
+                Text("Drive / Warmth: ${eq.drive.toInt()}%", color = Color.Gray)
+                Slider(
+                    value = eq.drive, onValueChange = { Eq.setDrive(it) }, onValueChangeFinished = { Eq.save() },
+                    valueRange = 0f..100f, enabled = eq.tube
+                )
+            }
+        }
+        Text("Pustaka", color = Purple)
         Text("${vm.songs.size} lagu terpindai")
         Button(onClick = { vm.scan() }) { Text("Pindai ulang") }
         Text("DAC USB: ${output.usbName ?: "tidak terhubung"}")

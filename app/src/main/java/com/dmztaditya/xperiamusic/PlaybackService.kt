@@ -85,9 +85,9 @@ class PlaybackService : MediaSessionService() {
         am.registerAudioDeviceCallback(devices, null)
         refresh()
 
-        // Susun ulang jalur audio hanya saat EQ dinyalakan atau dimatikan
+        // Susun ulang jalur audio hanya saat seluruh DSP dinyalakan atau dimatikan
         scope.launch {
-            Eq.state.map { it.preset != EQ_OFF }.distinctUntilChanged().drop(1).collect {
+            Eq.state.map { it.active }.distinctUntilChanged().drop(1).collect {
                 if (player.playbackState != Player.STATE_IDLE && AudioStatus.state.value.directBits == 0) {
                     player.stop()
                     player.prepare()

@@ -115,7 +115,7 @@ fun EqualizerScreen(back: () -> Unit, search: () -> Unit) {
             }
             if (output.directBits > 0) {
                 Text(
-                    "EQ di-bypass oleh mode USB DAC Direct. Sinyal dikirim ke DAC tanpa diproses.",
+                    "EQ dan Vacuum Tube di-bypass oleh mode USB DAC Direct. Sinyal dikirim ke DAC tanpa diproses.",
                     Modifier.padding(16.dp), color = Accent, fontSize = 13.sp
                 )
             }

@@ -1,7 +1,9 @@
 package com.dmztaditya.xperiamusic
 
 import android.content.Context
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.CoroutineScope
@@ -28,17 +30,25 @@ val EQ_PRESETS: Map<String, List<Float>> = linkedMapOf(
     "Bass Boost" to listOf(0f, 0f, 0f, 0f, 0f, 7f)
 )
 
-data class EqSettings(val preset: String = EQ_OFF, val custom: List<Float> = flat) {
+data class EqSettings(
+    val preset: String = EQ_OFF, val custom: List<Float> = flat,
+    val tube: Boolean = false, val drive: Float = 50f
+) {
+    val active get() = preset != EQ_OFF || tube
+    // 5 band, Clear Bass, drive tube 0..1
+    val params: FloatArray get() = (gains + if (tube) drive / 100f else 0f).toFloatArray()
     val gains: List<Float> get() = if (preset == EQ_CUSTOM) custom else EQ_PRESETS[preset] ?: flat
 }
 
 object Eq {
     val state = MutableStateFlow(EqSettings())
-    val enabled get() = state.value.preset != EQ_OFF
+    val enabled get() = state.value.active
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val presetKey = stringPreferencesKey("preset")
     private val customKey = stringPreferencesKey("custom")
+    private val tubeKey = booleanPreferencesKey("tube")
+    private val driveKey = floatPreferencesKey("drive")
     private var loaded = false
     private var touched = false
     private var app: Context? = null
@@ -51,12 +61,17 @@ object Eq {
             val saved = runCatching { context.applicationContext.eqData.data.first() }.getOrNull() ?: return@launch
             if (touched) return@launch
             val custom = saved[customKey]?.split(",")?.mapNotNull { it.toFloatOrNull() }
-            apply(EqSettings(saved[presetKey] ?: EQ_OFF, if (custom?.size == 6) custom else flat))
+            apply(
+                EqSettings(
+                    saved[presetKey] ?: EQ_OFF, if (custom?.size == 6) custom else flat,
+                    saved[tubeKey] ?: false, saved[driveKey] ?: 50f
+                )
+            )
         }
     }
 
     private fun apply(settings: EqSettings) {
-        NativeEq.setGains(settings.gains.toFloatArray())
+        NativeEq.setGains(settings.params)
         state.value = settings
     }
 
@@ -70,7 +85,18 @@ object Eq {
     fun setGain(index: Int, db: Float) {
         touched = true
         val gains = state.value.gains.toMutableList().also { it[index] = db }
-        apply(EqSettings(EQ_CUSTOM, gains))
+        apply(state.value.copy(preset = EQ_CUSTOM, custom = gains))
+    }
+
+    fun setTube(on: Boolean) {
+        touched = true
+        apply(state.value.copy(tube = on))
+        save()
+    }
+
+    fun setDrive(percent: Float) {
+        touched = true
+        apply(state.value.copy(drive = percent))
     }
 
     fun save() {
@@ -81,6 +107,8 @@ object Eq {
                 context.eqData.edit {
                     it[presetKey] = s.preset
                     it[customKey] = s.custom.joinToString(",")
+                    it[tubeKey] = s.tube
+                    it[driveKey] = s.drive
                 }
             }
         }

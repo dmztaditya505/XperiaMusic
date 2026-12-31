@@ -4,9 +4,9 @@
 #define JNI(ret, name) extern "C" JNIEXPORT ret JNICALL Java_com_dmztaditya_xperiamusic_NativeEq_##name
 
 JNI(void, setGains)(JNIEnv* env, jobject, jfloatArray gains) {
-    jfloat values[eq::kFilters];
-    env->GetFloatArrayRegion(gains, 0, eq::kFilters, values);
-    for (int i = 0; i < eq::kFilters; i++) eq::gTarget[i].store(values[i]);
+    jfloat values[eq::kParams];
+    env->GetFloatArrayRegion(gains, 0, eq::kParams, values);
+    for (int i = 0; i < eq::kParams; i++) eq::gTarget[i].store(values[i]);
 }
 
 JNI(jlong, create)(JNIEnv*, jobject, jint sampleRate, jint channels) {
