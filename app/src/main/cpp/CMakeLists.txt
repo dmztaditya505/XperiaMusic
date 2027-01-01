@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22.1)
-project(xperiaeq C)
+project(xperiaeq C CXX)
 
 # Sumber asli JamesDSP (GPL) oleh James Fung (james34602), dikunci ke satu commit dan tidak diubah
 include(FetchContent)
@@ -35,14 +35,19 @@ foreach(f atox constant cxaop cxbasic cxconstant cxconvf cxexp cxhypb cxidiv cxp
 endforeach()
 list(TRANSFORM SOURCES PREPEND ${J}/)
 
-add_library(xperiaeq SHARED jdsp_bridge.c ${SOURCES})
-set_target_properties(xperiaeq PROPERTIES C_STANDARD 11 C_EXTENSIONS ON)
-target_include_directories(xperiaeq PRIVATE ${J} ${J}/jdsp)
-target_compile_definitions(xperiaeq PRIVATE JAMESDSP_REFERENCE_IMPL)
-# Kode C lama: beberapa diagnostik yang kini dianggap error oleh Clang dimatikan
-target_compile_options(xperiaeq PRIVATE -O3 -ffast-math -fcommon -ffunction-sections -fdata-sections
-    -fvisibility=hidden -w -Wno-implicit-function-declaration -Wno-incompatible-function-pointer-types
+# Pustaka statis: hanya modul yang benar-benar dipakai yang ikut ditautkan
+set(JFLAGS -O3 -ffast-math -fcommon -ffunction-sections -fdata-sections -fvisibility=hidden -w
+    -Wno-implicit-function-declaration -Wno-incompatible-function-pointer-types
     -Wno-int-conversion -Wno-implicit-int -Wno-return-type)
-set_source_files_properties(jdsp_bridge.c PROPERTIES COMPILE_OPTIONS -fno-finite-math-only)
+add_library(jdsp STATIC ${SOURCES})
+set_target_properties(jdsp PROPERTIES C_STANDARD 11 C_EXTENSIONS ON POSITION_INDEPENDENT_CODE ON)
+target_include_directories(jdsp PUBLIC ${J} ${J}/jdsp)
+target_compile_definitions(jdsp PUBLIC JAMESDSP_REFERENCE_IMPL)
+target_compile_options(jdsp PRIVATE ${JFLAGS})
+
+add_library(xperiaeq SHARED jni.cpp jdsp_engine.c)
+set_target_properties(xperiaeq PROPERTIES C_STANDARD 11 C_EXTENSIONS ON CXX_STANDARD 17)
+set_source_files_properties(jdsp_engine.c PROPERTIES COMPILE_OPTIONS "-w;-fcommon")
+target_compile_options(xperiaeq PRIVATE -O3)
 target_link_options(xperiaeq PRIVATE -Wl,--gc-sections)
-target_link_libraries(xperiaeq log m)
+target_link_libraries(xperiaeq jdsp log m)

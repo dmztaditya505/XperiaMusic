@@ -17,6 +17,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
@@ -188,11 +191,57 @@ private fun Settings(vm: PlayerViewModel, openEqualizer: () -> Unit) {
                 )
             }
         }
+        HiResCard(vm, output)
         Text("Pustaka", color = Purple)
         Text("${vm.songs.size} lagu terpindai")
         Button(onClick = { vm.scan() }) { Text("Pindai ulang") }
         Text("DAC USB: ${output.usbName ?: "tidak terhubung"}")
         Text("Mode bit-perfect butuh Android 14 atau lebih baru dan DAC yang didukung sistem. HP ini: Android ${android.os.Build.VERSION.RELEASE}.")
         Text("Di mode Direct volume aplikasi tidak diterapkan. Kecilkan volume DAC sebelum memutar.")
+    }
+}
+
+@Composable
+private fun HiResCard(vm: PlayerViewModel, output: OutputState) {
+    val engine by EngineStatus.state.collectAsState()
+    val eq by Eq.state.collectAsState()
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    var crash by remember {
+        mutableStateOf(CrashLog.file(context).takeIf { it.exists() }?.readText())
+    }
+    val song = vm.current
+    val direct = output.directBits > 0
+    val dsp = !direct && (eq.tube || eq.gains.any { it != 0f })
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("Hi-Res Audio Engine")
+            Text("Berkas: ${song?.quality ?: "-"}")
+            Text("Decoder: ${engine.decoder}")
+            if (direct) {
+                Text("Jalur: USB DAC Direct ${output.directBits}-bit / ${output.directRate} Hz, DSP di-bypass")
+            } else {
+                Text("Keluaran decoder: ${engine.decoded} @ ${engine.inRate} Hz")
+                Text("Pemrosesan: 32-bit float")
+                Text("AudioTrack (diminta ke Android): ${engine.outRate} Hz, float")
+                Text(
+                    if (engine.inRate == engine.outRate) "Resampler aplikasi: tidak dipakai"
+                    else "Resampler aplikasi: sinc 64-bit, ${engine.inRate} ke ${engine.outRate} Hz"
+                )
+                Text("DSP: ${if (dsp) "aktif" else "bypass"}")
+            }
+            Text("Rate yang dilaporkan DAC: ${engine.dacRates}")
+            Text(
+                "Rate fisik di DAC tidak bisa dibaca aplikasi. Di bawah Android 14, mixer atau driver USB Android masih bisa mengubahnya.",
+                color = Color.Gray
+            )
+            crash?.let { log ->
+                Text("Crash terakhir:\n" + log.take(600), color = Color.Gray)
+                Row {
+                    TextButton(onClick = { clipboard.setText(AnnotatedString(log)) }) { Text("Salin log") }
+                    TextButton(onClick = { CrashLog.file(context).delete(); crash = null }) { Text("Hapus") }
+                }
+            }
+        }
     }
 }
