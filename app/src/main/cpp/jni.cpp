@@ -9,12 +9,15 @@
 #include <mutex>
 #include <random>
 #include <unistd.h>
+#include "clarity.h"
 #include "jdsp_engine.h"
 #include "resampler.h"
 
 namespace {
 std::atomic<float> gParam[7]{{0}, {0}, {0}, {0}, {0}, {0}, {-1}};
 std::mutex gLock;
+std::atomic<int> gClarityMode{0};
+std::atomic<float> gClarityLevel{0};
 
 // Pencatat crash native: simpan nomor sinyal dan tahap terakhir
 std::atomic<const char*> gStage{"diam"};
@@ -41,6 +44,7 @@ struct Chain {
     int in, out, channels;
     std::vector<float> work, resampled;
     std::minstd_rand rng{12345};
+    Clarity clarity;
     ~Chain() { jd_destroy(dsp); }
 };
 
@@ -52,8 +56,8 @@ float readSample(const uint8_t* p, int bytes, bool isFloat) {
 }
 
 float softClip(float x) {
-    const float t = 0.9f, m = std::fabs(x);
-    return m <= t ? x : std::copysign(t + (1 - t) * std::tanh((m - t) / (1 - t)), x);
+    const float t = 0.9f, ceiling = 0.96605f, m = std::fabs(x);  // plafon -0,3 dBFS
+    return m <= t ? x : std::copysign(t + (ceiling - t) * std::tanh((m - t) / (ceiling - t)), x);
 }
 }  // namespace
 
@@ -77,6 +81,11 @@ JNI(void, setGains)(JNIEnv* env, jobject, jfloatArray gains) {
     for (int i = 0; i < 7; i++) gParam[i].store(v[i]);
 }
 
+JNI(void, setClarity)(JNIEnv*, jobject, jint mode, jfloat level) {
+    gClarityMode.store(mode);
+    gClarityLevel.store(level);
+}
+
 JNI(jlong, create)(JNIEnv*, jobject, jint in, jint out, jint channels) {
     std::lock_guard<std::mutex> lock(gLock);
     gStage = "membuat mesin";
@@ -85,6 +94,7 @@ JNI(jlong, create)(JNIEnv*, jobject, jint in, jint out, jint channels) {
     c->out = out;
     c->channels = channels;
     c->dsp = channels <= 2 ? jd_create(in) : nullptr;
+    c->clarity.init(in, channels);
     if (in != out) c->resampler = std::make_unique<Resampler>(in, out, channels);
     gStage = "diam";
     return reinterpret_cast<jlong>(c);
@@ -129,6 +139,10 @@ JNI(jint, process)(JNIEnv* env, jobject, jlong handle, jobject input, jint offse
             }
         }
     }
+
+    // Urutan: Tube/Bass/EQ, Clarity, resampler, limiter, dither
+    gStage = "clarity";
+    if (c->clarity.process(c->work.data(), frames, gClarityMode.load(), gClarityLevel.load())) changed = true;
 
     int n = std::min(frames, capacity);
     if (c->resampler) {

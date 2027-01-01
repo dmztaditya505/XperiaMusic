@@ -170,7 +170,7 @@ private fun Settings(vm: PlayerViewModel, openEqualizer: () -> Unit) {
     ) {
         Text("Audio", color = Purple)
         if (output.directBits > 0) {
-            Text("USB DAC Direct aktif: Equalizer dan Vacuum Tube di-bypass.", color = Purple)
+            Text("USB DAC Direct aktif: Equalizer, Vacuum Tube, dan Audio Clarity di-bypass.", color = Purple)
         }
         Card(Modifier.fillMaxWidth().clickable(onClick = openEqualizer)) {
             Column(Modifier.padding(16.dp)) {
@@ -191,6 +191,7 @@ private fun Settings(vm: PlayerViewModel, openEqualizer: () -> Unit) {
                 )
             }
         }
+        ClarityCard(eq)
         HiResCard(vm, output)
         Text("Pustaka", color = Purple)
         Text("${vm.songs.size} lagu terpindai")
@@ -212,7 +213,7 @@ private fun HiResCard(vm: PlayerViewModel, output: OutputState) {
     }
     val song = vm.current
     val direct = output.directBits > 0
-    val dsp = !direct && (eq.tube || eq.gains.any { it != 0f })
+    val dsp = !direct && (eq.tube || eq.gains.any { it != 0f } || (eq.clarity && eq.clarityLevel > 0f))
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("Hi-Res Audio Engine")
@@ -242,6 +243,31 @@ private fun HiResCard(vm: PlayerViewModel, output: OutputState) {
                     TextButton(onClick = { CrashLog.file(context).delete(); crash = null }) { Text("Hapus") }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun ClarityCard(eq: EqSettings) {
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Audio Clarity (Kejernihan Vokal & Detail)", Modifier.weight(1f))
+                Switch(checked = eq.clarity, onCheckedChange = { Eq.setClarity(it) })
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("Natural", "OZone+", "XHiFi").forEachIndexed { i, name ->
+                    FilterChip(
+                        selected = eq.clarityMode == i, enabled = eq.clarity,
+                        onClick = { Eq.setClarityMode(i) }, label = { Text(name) }
+                    )
+                }
+            }
+            Text("Intensitas: ${eq.clarityLevel.toInt()}%", color = Color.Gray)
+            Slider(
+                value = eq.clarityLevel, onValueChange = { Eq.setClarityLevel(it) },
+                onValueChangeFinished = { Eq.save() }, valueRange = 0f..100f, enabled = eq.clarity
+            )
         }
     }
 }

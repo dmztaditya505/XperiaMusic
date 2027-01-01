@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.CoroutineScope
@@ -32,9 +33,10 @@ val EQ_PRESETS: Map<String, List<Float>> = linkedMapOf(
 
 data class EqSettings(
     val preset: String = EQ_OFF, val custom: List<Float> = flat,
-    val tube: Boolean = false, val drive: Float = 50f
+    val tube: Boolean = false, val drive: Float = 50f,
+    val clarity: Boolean = false, val clarityMode: Int = 0, val clarityLevel: Float = 35f
 ) {
-    val active get() = preset != EQ_OFF || tube
+    val active get() = preset != EQ_OFF || tube || clarity
     // 5 band, Clear Bass, drive tube 0..1 (-1 = mati)
     val params: FloatArray get() = (gains + if (tube) drive / 100f else -1f).toFloatArray()
     val gains: List<Float> get() = if (preset == EQ_CUSTOM) custom else EQ_PRESETS[preset] ?: flat
@@ -49,6 +51,9 @@ object Eq {
     private val customKey = stringPreferencesKey("custom")
     private val tubeKey = booleanPreferencesKey("tube")
     private val driveKey = floatPreferencesKey("drive")
+    private val clarityKey = booleanPreferencesKey("clarity")
+    private val clarityModeKey = intPreferencesKey("clarity_mode")
+    private val clarityLevelKey = floatPreferencesKey("clarity_level")
     private var loaded = false
     private var touched = false
     private var app: Context? = null
@@ -64,7 +69,8 @@ object Eq {
             apply(
                 EqSettings(
                     saved[presetKey] ?: EQ_OFF, if (custom?.size == 6) custom else flat,
-                    saved[tubeKey] ?: false, saved[driveKey] ?: 50f
+                    saved[tubeKey] ?: false, saved[driveKey] ?: 50f,
+                    saved[clarityKey] ?: false, saved[clarityModeKey] ?: 0, saved[clarityLevelKey] ?: 35f
                 )
             )
         }
@@ -72,6 +78,7 @@ object Eq {
 
     private fun apply(settings: EqSettings) {
         NativeEq.setGains(settings.params)
+        NativeEq.setClarity(settings.clarityMode, if (settings.clarity) settings.clarityLevel / 100f else 0f)
         state.value = settings
     }
 
@@ -99,6 +106,23 @@ object Eq {
         apply(state.value.copy(drive = percent))
     }
 
+    fun setClarity(on: Boolean) {
+        touched = true
+        apply(state.value.copy(clarity = on))
+        save()
+    }
+
+    fun setClarityMode(mode: Int) {
+        touched = true
+        apply(state.value.copy(clarityMode = mode))
+        save()
+    }
+
+    fun setClarityLevel(percent: Float) {
+        touched = true
+        apply(state.value.copy(clarityLevel = percent))
+    }
+
     fun save() {
         val context = app ?: return
         val s = state.value
@@ -109,6 +133,9 @@ object Eq {
                     it[customKey] = s.custom.joinToString(",")
                     it[tubeKey] = s.tube
                     it[driveKey] = s.drive
+                    it[clarityKey] = s.clarity
+                    it[clarityModeKey] = s.clarityMode
+                    it[clarityLevelKey] = s.clarityLevel
                 }
             }
         }
