@@ -44,16 +44,21 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         future.addListener({
-            controller = future.get().also {
-                it.addListener(object : Player.Listener {
-                    override fun onEvents(player: Player, events: Player.Events) = sync()
-                })
+            // future.get() melempar bila koneksi ke layanan gagal; jangan sampai menjatuhkan aplikasi
+            val c = runCatching { future.get() }.getOrNull()
+            if (c == null) {
+                error = "Gagal terhubung ke layanan pemutaran"
+                return@addListener
             }
+            controller = c
+            c.addListener(object : Player.Listener {
+                override fun onEvents(player: Player, events: Player.Events) = sync()
+            })
             sync()
         }, ContextCompat.getMainExecutor(app))
         viewModelScope.launch {
             while (true) {
-                position = controller?.currentPosition ?: 0L
+                if (isPlaying) position = controller?.currentPosition ?: 0L
                 delay(500)
             }
         }

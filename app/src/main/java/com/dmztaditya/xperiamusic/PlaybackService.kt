@@ -66,10 +66,13 @@ class PlaybackService : MediaSessionService() {
             val name = findUsbDac(am)?.productName?.toString()
             if (name == AudioStatus.state.value.usbName) return
             AudioStatus.state.value = AudioStatus.state.value.copy(usbName = name)
-            // Susun ulang jalur audio saat DAC dipasang atau dicabut
+            // Susun ulang jalur audio saat DAC dipasang atau dicabut, tanpa mengulang lagu dari awal
             if (player.playbackState != Player.STATE_IDLE) {
+                val item = player.currentMediaItemIndex
+                val pos = player.currentPosition
                 player.stop()
                 player.prepare()
+                player.seekTo(item, pos)
             }
         }
         devices = object : AudioDeviceCallback() {
@@ -93,11 +96,11 @@ class PlaybackService : MediaSessionService() {
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         val p = session?.player
-        if (p == null || !p.playWhenReady || p.mediaItemCount == 0) stopSelf()
+        if (p == null || !p.playWhenReady || p.mediaItemCount == 0 || p.playbackState == Player.STATE_ENDED) stopSelf()
     }
 
     override fun onDestroy() {
-        getSystemService(AudioManager::class.java).unregisterAudioDeviceCallback(devices)
+        devices?.let { getSystemService(AudioManager::class.java).unregisterAudioDeviceCallback(it) }
         session?.run {
             player.release()
             release()

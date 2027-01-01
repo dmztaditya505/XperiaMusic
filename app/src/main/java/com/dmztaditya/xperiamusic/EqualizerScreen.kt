@@ -88,7 +88,7 @@ fun EqualizerScreen(back: () -> Unit, search: () -> Unit) {
     val gains = settings.gains
 
     Surface(Modifier.fillMaxSize(), color = Dark, contentColor = Color.White) {
-        Column(Modifier.navigationBarsPadding()) {
+        Column(Modifier.statusBarsPadding().navigationBarsPadding()) {
             TopAppBar(
                 title = { Text("Equalizer") },
                 navigationIcon = { IconButton(onClick = back) { Icon(Icons.Rounded.ArrowBack, "Kembali") } },

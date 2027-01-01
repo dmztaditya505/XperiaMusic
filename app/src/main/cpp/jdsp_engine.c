@@ -71,6 +71,7 @@ static void lowShelf(Jd *j) {
 
 int jd_process(void *engine, float *left, float *right, int n, const float *p) {
     Jd *j = (Jd *)engine;
+    if (!j) return 0; /* jd_create gagal (kehabisan memori): bypass, jangan dereferensi null */
     JamesDSPLib *d = &j->d;
     float *io[2] = {left, right};
     int want = p[6] >= 0;

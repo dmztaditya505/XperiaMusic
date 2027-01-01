@@ -1,9 +1,11 @@
 #include <jni.h>
 #include <atomic>
+#include <cmath>
 #include <csignal>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <vector>
 #include <fcntl.h>
 #include <memory>
 #include <mutex>
@@ -129,7 +131,12 @@ JNI(jint, process)(JNIEnv* env, jobject, jlong handle, jobject input, jint offse
     auto* c = reinterpret_cast<Chain*>(handle);
     auto* in = static_cast<const uint8_t*>(env->GetDirectBufferAddress(input));
     auto* out = static_cast<float*>(env->GetDirectBufferAddress(output));
-    if (!c || !in || !out) return 0;
+    if (!c || !in || !out || frames < 0 || offset < 0) return 0;
+    if (bytes != 2 && bytes != 3 && bytes != 4) return 0;
+    if (isFloat && bytes != 4) return 0;
+    // Jangan membaca melewati kapasitas buffer input
+    const jlong need = static_cast<jlong>(offset) + static_cast<jlong>(frames) * c->channels * bytes;
+    if (need > env->GetDirectBufferCapacity(input)) return 0;
     in += offset;
     const int ch = c->channels;
     const int capacity = static_cast<int>(env->GetDirectBufferCapacity(output) / (4 * ch));

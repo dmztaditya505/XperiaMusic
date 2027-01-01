@@ -68,7 +68,13 @@ class BitPerfectSink(context: Context, delegate: AudioSink) : ForwardingAudioSin
         if (track != null && old != null && old.sampleRate == inputFormat.sampleRate &&
             old.channelCount == inputFormat.channelCount && old.pcmEncoding == inputFormat.pcmEncoding &&
             device?.id == findUsbDac(am)?.id
-        ) return // pertahankan track agar gapless
+        ) {
+            // Pertahankan track agar gapless, tetapi ini aliran baru: belum selesai,
+            // dan posisi dihitung ulang dari presentation time lagu berikutnya.
+            ended = false
+            startUs = C.TIME_UNSET
+            return
+        }
         releaseDirect()
         if (Build.VERSION.SDK_INT >= 34 && openDirect(inputFormat)) {
             super.flush()
@@ -216,7 +222,7 @@ class BitPerfectSink(context: Context, delegate: AudioSink) : ForwardingAudioSin
 
     override fun play() { playing = true; track?.play(); super.play() }
     override fun pause() { playing = false; track?.pause(); super.pause() }
-    override fun handleDiscontinuity() { startUs = C.TIME_UNSET; super.handleDiscontinuity() }
+    override fun handleDiscontinuity() { startUs = C.TIME_UNSET; ended = false; super.handleDiscontinuity() }
     override fun playToEndOfStream() { if (track == null) super.playToEndOfStream() else ended = true }
     override fun hasPendingData(): Boolean = if (track == null) super.hasPendingData() else written > head()
     override fun isEnded(): Boolean = if (track == null) super.isEnded() else ended && !hasPendingData()

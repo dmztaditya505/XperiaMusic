@@ -95,7 +95,11 @@ object Library {
         val ex = MediaExtractor()
         try {
             ex.setDataSource(context, song.uri, null)
-            val f = ex.getTrackFormat(0)
+            // Track 0 belum tentu audio (mis. M4A dengan sampul album di track pertama)
+            val track = (0 until ex.trackCount).firstOrNull {
+                ex.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true
+            } ?: 0
+            val f = ex.getTrackFormat(track)
             val rate = f.getInteger(MediaFormat.KEY_SAMPLE_RATE)
             var bits = 0
             if (f.getString(MediaFormat.KEY_MIME) == "audio/alac") {
