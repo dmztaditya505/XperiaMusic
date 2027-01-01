@@ -170,7 +170,7 @@ private fun Settings(vm: PlayerViewModel, openEqualizer: () -> Unit) {
     ) {
         Text("Audio", color = Purple)
         if (output.directBits > 0) {
-            Text("USB DAC Direct aktif: Equalizer, Vacuum Tube, dan Audio Clarity di-bypass.", color = Purple)
+            Text("USB DAC Direct aktif: seluruh efek audio di-bypass.", color = Purple)
         }
         Card(Modifier.fillMaxWidth().clickable(onClick = openEqualizer)) {
             Column(Modifier.padding(16.dp)) {
@@ -192,6 +192,7 @@ private fun Settings(vm: PlayerViewModel, openEqualizer: () -> Unit) {
             }
         }
         ClarityCard(eq)
+        ExtraCards(eq)
         HiResCard(vm, output)
         Text("Pustaka", color = Purple)
         Text("${vm.songs.size} lagu terpindai")
@@ -213,7 +214,7 @@ private fun HiResCard(vm: PlayerViewModel, output: OutputState) {
     }
     val song = vm.current
     val direct = output.directBits > 0
-    val dsp = !direct && (eq.tube || eq.gains.any { it != 0f } || (eq.clarity && eq.clarityLevel > 0f))
+    val dsp = !direct && (eq.tube || eq.gains.any { it != 0f } || (eq.clarity && eq.clarityLevel > 0f) || eq.bass || eq.psy || eq.lufs)
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("Hi-Res Audio Engine")
@@ -269,5 +270,46 @@ private fun ClarityCard(eq: EqSettings) {
                 onValueChangeFinished = { Eq.save() }, valueRange = 0f..100f, enabled = eq.clarity
             )
         }
+    }
+}
+
+@Composable
+private fun EffectCard(title: String, on: Boolean, toggle: (Boolean) -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(title, Modifier.weight(1f))
+                Switch(checked = on, onCheckedChange = toggle)
+            }
+            content()
+        }
+    }
+}
+
+@Composable
+private fun Level(label: String, value: Float, range: ClosedFloatingPointRange<Float>, on: Boolean, change: (Float) -> Unit) {
+    Text(label, color = Color.Gray)
+    Slider(value = value, onValueChange = change, onValueChangeFinished = { Eq.save() }, valueRange = range, enabled = on)
+}
+
+@Composable
+private fun ExtraCards(eq: EqSettings) {
+    EffectCard("ViPER Bass Engine", eq.bass, { Eq.update(true) { copy(bass = it) } }) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("Natural", "Pure Bass+", "Subwoofer").forEachIndexed { i, name ->
+                FilterChip(
+                    selected = eq.bassMode == i, enabled = eq.bass,
+                    onClick = { Eq.update(true) { copy(bassMode = i) } }, label = { Text(name) }
+                )
+            }
+        }
+        Level("Cut-Off: ${eq.bassCut.toInt()} Hz", eq.bassCut, 40f..120f, eq.bass) { v -> Eq.update { copy(bassCut = v) } }
+        Level("Bass Gain: +${"%.1f".format(eq.bassGain)} dB", eq.bassGain, 0f..12f, eq.bass) { v -> Eq.update { copy(bassGain = v) } }
+    }
+    EffectCard("Psychoacoustic Bass Enhancement", eq.psy, { Eq.update(true) { copy(psy = it) } }) {
+        Level("Intensitas: ${eq.psyLevel.toInt()}%", eq.psyLevel, 0f..100f, eq.psy) { v -> Eq.update { copy(psyLevel = v) } }
+    }
+    EffectCard("LUFS Targeting (Loudness Konsisten)", eq.lufs, { Eq.update(true) { copy(lufs = it) } }) {
+        Level("Target: ${"%.1f".format(eq.lufsTarget)} LUFS", eq.lufsTarget, -23f..-9f, eq.lufs) { v -> Eq.update { copy(lufsTarget = v) } }
     }
 }

@@ -16,11 +16,11 @@ typedef struct {
     float tmp[2][BLOCK];
     float mix, tubeMix, drive, cutDb;
     float eq[5];
-    int eqValid, sinceEq, tubeOn;
+    int eqValid, sinceEq, tubeOn, tubeOnly;
     double c[5], z[2][2];
 } Jd;
 
-void *jd_create(int rate) {
+void *jd_create(int rate, int tubeOnly) {
     Jd *j = (Jd *)calloc(1, sizeof(Jd));
     if (!j) return 0;
     j->d.fs = j->d.trueSampleRate = (float)rate; /* tanpa ASRC: tidak diturunkan ke 48 kHz */
@@ -30,6 +30,7 @@ void *jd_create(int rate) {
     BassBoostConstructor(&j->d);
     BassBoostSetParam(&j->d, 0);
     MultimodalEqualizerConstructor(&j->d);
+    j->tubeOnly = tubeOnly;
     return j;
 }
 
@@ -85,7 +86,7 @@ int jd_process(void *engine, float *left, float *right, int n, const float *p) {
 
     j->sinceEq += n;
     /* saat dimatikan, pertahankan kurva lama selama fade-out */
-    if (want && (!j->eqValid || (memcmp(j->eq, p, sizeof(j->eq)) != 0 && j->sinceEq >= d->fs / 20)))
+    if (want && !j->tubeOnly && (!j->eqValid || (memcmp(j->eq, p, sizeof(j->eq)) != 0 && j->sinceEq >= d->fs / 20)))
         designEq(j, p);
 
     if (want) d->dbb.maxGain = p[5] > 0 ? p[5] * 1.5f : 0;
@@ -115,8 +116,10 @@ int jd_process(void *engine, float *left, float *right, int n, const float *p) {
         }
         if (!tube && j->tubeMix <= 0) j->tubeOn = 0;
     }
-    BassBoostProcess(d, n);
-    MultimodalEqualizerProcess(d, n);
+    if (!j->tubeOnly) {
+        BassBoostProcess(d, n);
+        MultimodalEqualizerProcess(d, n);
+    }
 
     for (int i = 0; i < n; i++) {
         j->mix = approach(j->mix, want ? 1.0f : 0.0f, ramp);

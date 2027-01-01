@@ -34,9 +34,16 @@ val EQ_PRESETS: Map<String, List<Float>> = linkedMapOf(
 data class EqSettings(
     val preset: String = EQ_OFF, val custom: List<Float> = flat,
     val tube: Boolean = false, val drive: Float = 50f,
-    val clarity: Boolean = false, val clarityMode: Int = 0, val clarityLevel: Float = 35f
+    val clarity: Boolean = false, val clarityMode: Int = 0, val clarityLevel: Float = 35f,
+    val bass: Boolean = false, val bassMode: Int = 0, val bassCut: Float = 60f, val bassGain: Float = 4f,
+    val psy: Boolean = false, val psyLevel: Float = 40f,
+    val lufs: Boolean = false, val lufsTarget: Float = -14f
 ) {
-    val active get() = preset != EQ_OFF || tube || clarity
+    val active get() = preset != EQ_OFF || tube || clarity || bass || psy || lufs
+    val extras: FloatArray get() = floatArrayOf(
+        if (bass) 1f else 0f, bassMode.toFloat(), bassCut, bassGain,
+        if (psy) 1f else 0f, psyLevel / 100f, if (lufs) 1f else 0f, lufsTarget
+    )
     // 5 band, Clear Bass, drive tube 0..1 (-1 = mati)
     val params: FloatArray get() = (gains + if (tube) drive / 100f else -1f).toFloatArray()
     val gains: List<Float> get() = if (preset == EQ_CUSTOM) custom else EQ_PRESETS[preset] ?: flat
@@ -54,6 +61,14 @@ object Eq {
     private val clarityKey = booleanPreferencesKey("clarity")
     private val clarityModeKey = intPreferencesKey("clarity_mode")
     private val clarityLevelKey = floatPreferencesKey("clarity_level")
+    private val bassKey = booleanPreferencesKey("bass")
+    private val bassModeKey = intPreferencesKey("bass_mode")
+    private val bassCutKey = floatPreferencesKey("bass_cut")
+    private val bassGainKey = floatPreferencesKey("bass_gain")
+    private val psyKey = booleanPreferencesKey("psy")
+    private val psyLevelKey = floatPreferencesKey("psy_level")
+    private val lufsKey = booleanPreferencesKey("lufs")
+    private val lufsTargetKey = floatPreferencesKey("lufs_target")
     private var loaded = false
     private var touched = false
     private var app: Context? = null
@@ -70,7 +85,10 @@ object Eq {
                 EqSettings(
                     saved[presetKey] ?: EQ_OFF, if (custom?.size == 6) custom else flat,
                     saved[tubeKey] ?: false, saved[driveKey] ?: 50f,
-                    saved[clarityKey] ?: false, saved[clarityModeKey] ?: 0, saved[clarityLevelKey] ?: 35f
+                    saved[clarityKey] ?: false, saved[clarityModeKey] ?: 0, saved[clarityLevelKey] ?: 35f,
+                    saved[bassKey] ?: false, saved[bassModeKey] ?: 0, saved[bassCutKey] ?: 60f, saved[bassGainKey] ?: 4f,
+                    saved[psyKey] ?: false, saved[psyLevelKey] ?: 40f,
+                    saved[lufsKey] ?: false, saved[lufsTargetKey] ?: -14f
                 )
             )
         }
@@ -78,6 +96,7 @@ object Eq {
 
     private fun apply(settings: EqSettings) {
         NativeEq.setGains(settings.params)
+        NativeEq.setExtras(settings.extras)
         NativeEq.setClarity(settings.clarityMode, if (settings.clarity) settings.clarityLevel / 100f else 0f)
         state.value = settings
     }
@@ -123,6 +142,12 @@ object Eq {
         apply(state.value.copy(clarityLevel = percent))
     }
 
+    fun update(persist: Boolean = false, change: EqSettings.() -> EqSettings) {
+        touched = true
+        apply(state.value.change())
+        if (persist) save()
+    }
+
     fun save() {
         val context = app ?: return
         val s = state.value
@@ -136,6 +161,14 @@ object Eq {
                     it[clarityKey] = s.clarity
                     it[clarityModeKey] = s.clarityMode
                     it[clarityLevelKey] = s.clarityLevel
+                    it[bassKey] = s.bass
+                    it[bassModeKey] = s.bassMode
+                    it[bassCutKey] = s.bassCut
+                    it[bassGainKey] = s.bassGain
+                    it[psyKey] = s.psy
+                    it[psyLevelKey] = s.psyLevel
+                    it[lufsKey] = s.lufs
+                    it[lufsTargetKey] = s.lufsTarget
                 }
             }
         }

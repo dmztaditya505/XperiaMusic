@@ -10,12 +10,16 @@
 #include <random>
 #include <unistd.h>
 #include "clarity.h"
+#include "modules.h"
 #include "jdsp_engine.h"
 #include "resampler.h"
 
 namespace {
 std::atomic<float> gParam[7]{{0}, {0}, {0}, {0}, {0}, {0}, {-1}};
 std::mutex gLock;
+std::mutex gExtraLock;  // hanya untuk menyalin parameter, tidak menahan audio
+ExtraParams gExtra;
+std::atomic<float> gLufsGain{0};  // gain terakhir, agar mulus antar-lagu
 std::atomic<int> gClarityMode{0};
 std::atomic<float> gClarityLevel{0};
 
@@ -40,12 +44,14 @@ void onSignal(int sig, siginfo_t*, void*) {
 
 struct Chain {
     void* dsp;
+    void* tube;
+    Extras extras;
     std::unique_ptr<Resampler> resampler;
     int in, out, channels;
     std::vector<float> work, resampled;
     std::minstd_rand rng{12345};
     Clarity clarity;
-    ~Chain() { jd_destroy(dsp); }
+    ~Chain() { jd_destroy(dsp); jd_destroy(tube); }
 };
 
 float readSample(const uint8_t* p, int bytes, bool isFloat) {
@@ -86,6 +92,13 @@ JNI(void, setClarity)(JNIEnv*, jobject, jint mode, jfloat level) {
     gClarityLevel.store(level);
 }
 
+JNI(void, setExtras)(JNIEnv* env, jobject, jfloatArray values) {
+    jfloat v[8];
+    env->GetFloatArrayRegion(values, 0, 8, v);
+    std::lock_guard<std::mutex> lock(gExtraLock);
+    gExtra = {v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7]};
+}
+
 JNI(jlong, create)(JNIEnv*, jobject, jint in, jint out, jint channels) {
     std::lock_guard<std::mutex> lock(gLock);
     gStage = "membuat mesin";
@@ -93,7 +106,9 @@ JNI(jlong, create)(JNIEnv*, jobject, jint in, jint out, jint channels) {
     c->in = in;
     c->out = out;
     c->channels = channels;
-    c->dsp = channels <= 2 ? jd_create(in) : nullptr;
+    c->dsp = channels <= 2 ? jd_create(in, 0) : nullptr;
+    c->tube = channels <= 2 ? jd_create(in, 1) : nullptr;
+    c->extras.init(in, channels, gLufsGain.load());
     c->clarity.init(in, channels);
     if (in != out) c->resampler = std::make_unique<Resampler>(in, out, channels);
     gStage = "diam";
@@ -124,23 +139,41 @@ JNI(jint, process)(JNIEnv* env, jobject, jlong handle, jobject input, jint offse
     bool changed = false;
     if (c->dsp) {
         gStage = "DSP";
-        float p[7], left[256], right[256];
+        ExtraParams extra;
+        {
+            std::lock_guard<std::mutex> params(gExtraLock);
+            extra = gExtra;
+        }
+        float p[7];
         for (int i = 0; i < 7; i++) p[i] = gParam[i].load();
-        for (int done = 0; done < frames; done += 256) {
-            const int n = std::min(256, frames - done);
-            float* x = &c->work[static_cast<size_t>(done) * ch];
-            for (int i = 0; i < n; i++) { left[i] = x[i * ch]; right[i] = x[i * ch + ch - 1]; }
-            if (jd_process(c->dsp, left, right, n, p)) {
-                changed = true;
-                for (int i = 0; i < n; i++) {
-                    x[i * ch] = left[i];
-                    if (ch == 2) x[i * ch + 1] = right[i];
+        bool any = p[6] >= 0 || extra.viperOn > 0 || extra.psyOn > 0 || extra.lufsOn > 0 || gClarityLevel.load() > 0;
+        for (int i = 0; i < 6; i++) any = any || p[i] != 0;
+        const float eqOnly[7] = {p[0], p[1], p[2], p[3], p[4], p[5], -1};
+        const float tubeOnly[7] = {0, 0, 0, 0, 0, 0, p[6]};
+        auto engine = [&](void* e, const float* params) {
+            float left[256], right[256];
+            for (int done = 0; done < frames; done += 256) {
+                const int n = std::min(256, frames - done);
+                float* x = &c->work[static_cast<size_t>(done) * ch];
+                for (int i = 0; i < n; i++) { left[i] = x[i * ch]; right[i] = x[i * ch + ch - 1]; }
+                if (jd_process(e, left, right, n, params)) {
+                    changed = true;
+                    for (int i = 0; i < n; i++) {
+                        x[i * ch] = left[i];
+                        if (ch == 2) x[i * ch + 1] = right[i];
+                    }
                 }
             }
-        }
+        };
+        // Urutan: DC blocker, LUFS, EQ + Auto Bass, ViPER Bass, Psychoacoustic, Vacuum Tube
+        if (c->extras.pre(c->work.data(), frames, extra, any)) changed = true;
+        gLufsGain.store(static_cast<float>(c->extras.gain()));
+        engine(c->dsp, eqOnly);
+        if (c->extras.bass(c->work.data(), frames, extra)) changed = true;
+        engine(c->tube, tubeOnly);
     }
 
-    // Urutan: Tube/Bass/EQ, Clarity, resampler, limiter, dither
+    // Lalu: Clarity, resampler, limiter, dither
     gStage = "clarity";
     if (c->clarity.process(c->work.data(), frames, gClarityMode.load(), gClarityLevel.load())) changed = true;
 
