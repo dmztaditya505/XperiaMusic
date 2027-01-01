@@ -35,8 +35,8 @@ data class EqSettings(
     val tube: Boolean = false, val drive: Float = 50f
 ) {
     val active get() = preset != EQ_OFF || tube
-    // 5 band, Clear Bass, drive tube 0..1
-    val params: FloatArray get() = (gains + if (tube) drive / 100f else 0f).toFloatArray()
+    // 5 band, Clear Bass, drive tube 0..1 (-1 = mati)
+    val params: FloatArray get() = (gains + if (tube) drive / 100f else -1f).toFloatArray()
     val gains: List<Float> get() = if (preset == EQ_CUSTOM) custom else EQ_PRESETS[preset] ?: flat
 }
 
