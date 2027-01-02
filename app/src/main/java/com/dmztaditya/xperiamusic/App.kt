@@ -220,12 +220,13 @@ private fun HiResCard(vm: PlayerViewModel, output: OutputState) {
             Text("Hi-Res Audio Engine")
             Text("Berkas: ${song?.quality ?: "-"}")
             Text("Decoder: ${engine.decoder}")
+            Text("Status jalur: ${pathLabel(output)}")
             if (direct) {
                 Text("Jalur: USB DAC Direct ${output.directBits}-bit / ${output.directRate} Hz, DSP di-bypass")
             } else {
                 Text("Keluaran decoder: ${engine.decoded} @ ${engine.inRate} Hz")
                 Text("Pemrosesan: 32-bit float")
-                Text("AudioTrack (diminta ke Android): ${engine.outRate} Hz, float")
+                Text("Keluaran (diminta ke Android): ${engine.outRate} Hz")
                 Text(
                     if (engine.inRate == engine.outRate) "Resampler aplikasi: tidak dipakai"
                     else "Resampler aplikasi: sinc 64-bit, ${engine.inRate} ke ${engine.outRate} Hz"
@@ -237,6 +238,7 @@ private fun HiResCard(vm: PlayerViewModel, output: OutputState) {
                 "Rate fisik di DAC tidak bisa dibaca aplikasi. Di bawah Android 14, mixer atau driver USB Android masih bisa mengubahnya.",
                 color = Color.Gray
             )
+            HdAndUsbSection()
             crash?.let { log ->
                 Text("Crash terakhir:\n" + log.take(600), color = Color.Gray)
                 Row {

@@ -72,11 +72,7 @@ fun NowPlaying(vm: PlayerViewModel, close: () -> Unit, search: () -> Unit, queue
     val first by animateColorAsState(tone(palette?.getVibrantColor(palette.getDominantColor(fallback)) ?: fallback), label = "a")
     val second by animateColorAsState(tone(palette?.getMutedColor(palette.getDominantColor(fallback)) ?: fallback), label = "b")
     val output by AudioStatus.state.collectAsState()
-    val route = when {
-        output.directBits > 0 -> "USB DAC Direct (${output.directBits}-bit)"
-        output.usbName != null -> "USB DAC (lewat mixer Android)"
-        else -> null
-    }
+    val route = pathLabel(output)
 
     CompositionLocalProvider(LocalContentColor provides Color.White) {
         Column(

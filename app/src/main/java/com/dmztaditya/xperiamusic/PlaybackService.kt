@@ -22,19 +22,25 @@ import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.launch
 
 class PlaybackService : MediaSessionService() {
     private var session: MediaSession? = null
     private var devices: AudioDeviceCallback? = null
+    private val scope = MainScope()
 
     override fun onCreate() {
         super.onCreate()
         CrashLog.install(this)
         Eq.init(this)
+        HdStatus.init(this)
         val renderers = object : DefaultRenderersFactory(this) {
             override fun buildAudioSink(
                 context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean
-            ): AudioSink = BitPerfectSink(context, EqSink(context, DefaultAudioSink.Builder(context).setEnableFloatOutput(true).build()))
+            ): AudioSink = BitPerfectSink(context, EqSink(context, HdSink(DefaultAudioSink.Builder(context).setEnableFloatOutput(true).build())))
         }
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
             .setEnableDecoderFallback(true)
@@ -110,6 +116,18 @@ class PlaybackService : MediaSessionService() {
             override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) = refresh()
         }
         am.registerAudioDeviceCallback(devices, null)
+        // Bangun ulang jalur keluaran saat sakelar PCM 24/32-bit diubah
+        scope.launch {
+            HdStatus.enabled.drop(1).collect {
+                if (player.playbackState != Player.STATE_IDLE) {
+                    val item = player.currentMediaItemIndex
+                    val position = player.currentPosition
+                    player.stop()
+                    player.prepare()
+                    player.seekTo(item, position)
+                }
+            }
+        }
         refresh()
 
         player.addAnalyticsListener(object : AnalyticsListener {
@@ -130,6 +148,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        scope.cancel()
         devices?.let { getSystemService(AudioManager::class.java).unregisterAudioDeviceCallback(it) }
         session?.run {
             player.release()
