@@ -49,6 +49,7 @@ public:
                 for (int c = 0; c < ch; c++) {
                     const double b = run(exLp, s[c].exLp, run(exHp, s[c].exHp2, run(exHp, s[c].exHp, x[c])));
                     s[c].env = std::max(std::fabs(b), s[c].env * envRelease);
+                    if (s[c].env < 1e-30) s[c].env = 0;
                     const double h = b * b / (s[c].env + 1e-9);
                     add[c] += weight[1] * 0.5 * run(exOut, s[c].out2, run(exOut, s[c].out, h));
                 }
@@ -94,6 +95,7 @@ private:
     }
     static void follow(double& env, double in, double attack, double release) {
         env += (in - env) * (in > env ? attack : release);
+        if (env < 1e-30) env = 0;
     }
     double omega(double f) const { return 2 * kPi * std::min(f, fs * 0.45) / fs; }
     static Biquad norm(double b0, double b1, double b2, double a0, double a1, double a2) {

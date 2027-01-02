@@ -112,6 +112,8 @@ private:
                 lo[c] = a0lo * in[c] + b1lo * lo[c];
                 hi[c] = a0hi * in[c] + a1hi * last[c] + b1hi * hi[c];
                 last[c] = in[c];
+                if (std::fabs(lo[c]) < 1e-30) lo[c] = 0;
+                if (std::fabs(hi[c]) < 1e-30) hi[c] = 0;
                 line[c][pos] = lo[c];
                 const int whole = static_cast<int>(delay);
                 const double frac = delay - whole;

@@ -85,7 +85,7 @@ int jd_process(void *engine, float *left, float *right, int n, const float *p) {
     }
     const float ramp = 1.0f / (0.01f * d->fs); /* 10 ms */
 
-    j->sinceEq += n;
+    if (j->sinceEq < d->fs) j->sinceEq += n; /* cegah overflow saat gapless berjam-jam */
     /* saat dimatikan, pertahankan kurva lama selama fade-out */
     if (want && !j->tubeOnly && (!j->eqValid || (memcmp(j->eq, p, sizeof(j->eq)) != 0 && j->sinceEq >= d->fs / 20)))
         designEq(j, p);
@@ -129,6 +129,7 @@ int jd_process(void *engine, float *left, float *right, int n, const float *p) {
             const double y = j->c[0] * x + j->z[c][0];
             j->z[c][0] = j->c[1] * x - j->c[3] * y + j->z[c][1];
             j->z[c][1] = j->c[2] * x - j->c[4] * y;
+            for (int k = 0; k < 2; k++) if (fabs(j->z[c][k]) < 1e-30) j->z[c][k] = 0;
             io[c][i] += j->mix * ((float)y - io[c][i]);
         }
     }

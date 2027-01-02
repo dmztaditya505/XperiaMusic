@@ -2,7 +2,9 @@ package com.dmztaditya.xperiamusic
 
 import android.content.Context
 import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -14,7 +16,20 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
-private val Context.eqData by preferencesDataStore("equalizer")
+private val Context.eqData by preferencesDataStore(
+    "equalizer",
+    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() }
+)
+
+private fun Float.safe(min: Float, max: Float, default: Float) = if (isFinite()) coerceIn(min, max) else default
+
+private fun EqSettings.sanitized() = copy(
+    custom = custom.map { it.safe(-10f, 10f, 0f) },
+    drive = drive.safe(0f, 100f, 50f), clarityLevel = clarityLevel.safe(0f, 100f, 35f),
+    bassCut = bassCut.safe(40f, 120f, 60f), bassGain = bassGain.safe(0f, 12f, 4f),
+    psyLevel = psyLevel.safe(0f, 100f, 40f), lufsTarget = lufsTarget.safe(-23f, -9f, -14f),
+    preamp = preamp.safe(-12f, 12f, 0f), balance = balance.safe(-100f, 100f, 0f)
+)
 
 const val EQ_OFF = "Nonaktif"
 const val EQ_CUSTOM = "Custom"
@@ -106,7 +121,7 @@ object Eq {
                     saved[crossfeedKey] ?: false, saved[crossfeedPresetKey] ?: 0,
                     saved[dacKey] ?: false, saved[dacModeKey] ?: 0,
                     saved[trimKey] ?: false, saved[preampKey] ?: 0f, saved[balanceKey] ?: 0f
-                )
+                ).sanitized()
             )
         }
     }

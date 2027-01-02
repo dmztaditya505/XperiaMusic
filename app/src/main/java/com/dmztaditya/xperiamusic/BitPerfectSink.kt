@@ -1,5 +1,6 @@
 package com.dmztaditya.xperiamusic
 
+import kotlinx.coroutines.flow.update
 import android.content.Context
 import android.media.AudioDeviceInfo
 import android.media.AudioFormat
@@ -51,6 +52,8 @@ class BitPerfectSink(context: Context, delegate: AudioSink) : ForwardingAudioSin
     private var source: ByteBuffer? = null
     private var playing = false
     private var ended = false
+    private var lostFormat: Format? = null
+    private var scratch: ByteBuffer? = null
 
     override fun getFormatSupport(format: Format): Int {
         val hiRes = format.sampleMimeType == MimeTypes.AUDIO_RAW &&
@@ -76,6 +79,7 @@ class BitPerfectSink(context: Context, delegate: AudioSink) : ForwardingAudioSin
             return
         }
         releaseDirect()
+        lostFormat = null
         if (Build.VERSION.SDK_INT >= 34 && openDirect(inputFormat)) {
             super.flush()
             return
@@ -107,10 +111,10 @@ class BitPerfectSink(context: Context, delegate: AudioSink) : ForwardingAudioSin
             output = mixer.format
             input = format
             createTrack()
-            AudioStatus.state.value = AudioStatus.state.value.copy(
+            AudioStatus.state.update { it.copy(
                 directBits = bytesPerSample(mixer.format.encoding) * 8,
                 directRate = format.sampleRate
-            )
+            ) }
             true
         }.getOrElse {
             releaseDirect()
@@ -148,7 +152,7 @@ class BitPerfectSink(context: Context, delegate: AudioSink) : ForwardingAudioSin
             runCatching { am.clearPreferredMixerAttributes(attrs, dac) }
         }
         device = null
-        AudioStatus.state.value = AudioStatus.state.value.copy(directBits = 0, directRate = 0)
+        AudioStatus.state.update { it.copy(directBits = 0, directRate = 0) }
     }
 
     private fun bytesPerSample(encoding: Int) = when (encoding) {
@@ -168,7 +172,11 @@ class BitPerfectSink(context: Context, delegate: AudioSink) : ForwardingAudioSin
             C.ENCODING_PCM_24BIT -> 3
             else -> 4
         }
-        val out = ByteBuffer.allocateDirect(s.remaining() / inSize * bytesPerSample(to)).order(ByteOrder.nativeOrder())
+        val size = s.remaining() / inSize * bytesPerSample(to)
+        // pakai ulang buffer agar tidak membebani GC
+        val out = scratch?.takeIf { it.capacity() >= size } ?: ByteBuffer.allocateDirect(size).also { scratch = it }
+        out.clear()
+        out.order(ByteOrder.nativeOrder())
         while (s.remaining() >= inSize) {
             val v: Double = when (from) {
                 C.ENCODING_PCM_16BIT -> s.short / 32768.0
@@ -196,6 +204,7 @@ class BitPerfectSink(context: Context, delegate: AudioSink) : ForwardingAudioSin
     }
 
     override fun handleBuffer(buffer: ByteBuffer, presentationTimeUs: Long, encodedAccessUnitCount: Int): Boolean {
+        lostFormat?.let { throw AudioSink.WriteException(AudioTrack.ERROR_DEAD_OBJECT, it, true) }
         val t = track ?: return super.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
         val format = input!!
         if (startUs == C.TIME_UNSET) startUs = presentationTimeUs - written * 1_000_000 / format.sampleRate
@@ -220,8 +229,8 @@ class BitPerfectSink(context: Context, delegate: AudioSink) : ForwardingAudioSin
         return startUs + head() * 1_000_000 / input!!.sampleRate
     }
 
-    override fun play() { playing = true; track?.play(); super.play() }
-    override fun pause() { playing = false; track?.pause(); super.pause() }
+    override fun play() { playing = true; runCatching { track?.play() }; super.play() }
+    override fun pause() { playing = false; runCatching { track?.pause() }; super.pause() }
     override fun handleDiscontinuity() { startUs = C.TIME_UNSET; ended = false; super.handleDiscontinuity() }
     override fun playToEndOfStream() { if (track == null) super.playToEndOfStream() else ended = true }
     override fun hasPendingData(): Boolean = if (track == null) super.hasPendingData() else written > head()
@@ -230,7 +239,9 @@ class BitPerfectSink(context: Context, delegate: AudioSink) : ForwardingAudioSin
     override fun flush() {
         if (track != null) {
             track?.release()
-            createTrack()
+            val format = input
+            // DAC bisa dicabut tepat saat seek
+            runCatching { createTrack() }.onFailure { releaseDirect(); lostFormat = format }
         }
         super.flush()
     }
@@ -242,6 +253,6 @@ class BitPerfectSink(context: Context, delegate: AudioSink) : ForwardingAudioSin
     override fun getPlaybackParameters(): PlaybackParameters =
         if (track == null) super.getPlaybackParameters() else PlaybackParameters.DEFAULT
 
-    override fun reset() { releaseDirect(); super.reset() }
+    override fun reset() { lostFormat = null; releaseDirect(); super.reset() }
     override fun release() { releaseDirect(); super.release() }
 }

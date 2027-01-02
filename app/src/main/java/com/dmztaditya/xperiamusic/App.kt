@@ -106,13 +106,13 @@ fun App(vm: PlayerViewModel, granted: Boolean, askPermission: () -> Unit) {
                         Page.SEARCH -> Search(vm) { adding = it }
                         Page.SETTINGS -> Settings(vm) { equalizer = true }
                         else -> {
-                            val groups: Map<String, List<Song>> = when (page) {
+                            val groups: Map<String, List<Song>> = remember(page, vm.songs, vm.playlists) { when (page) {
                                 Page.PLAYLISTS -> vm.playlists.mapValues { vm.songsOf(it.value) }
                                 Page.ARTISTS -> vm.songs.groupBy { it.artist }
                                 Page.ALBUMS -> vm.songs.groupBy { it.album }
                                 Page.GENRES -> vm.songs.groupBy { it.genre }
                                 else -> vm.songs.groupBy { it.folder }
-                            }
+                            } }
                             val selected = group
                             if (selected != null) Songs(vm, groups[selected].orEmpty()) { adding = it }
                             else Groups(groups, page) { group = it }

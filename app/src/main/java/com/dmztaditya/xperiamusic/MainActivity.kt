@@ -31,7 +31,7 @@ class MainActivity : ComponentActivity() {
                     mutableStateOf(ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED)
                 }
                 val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted = it }
-                LaunchedEffect(granted) { if (granted) vm.scan() else ask.launch(permission) }
+                LaunchedEffect(granted) { if (granted) { if (vm.songs.isEmpty()) vm.scan() } else ask.launch(permission) }
                 App(vm, granted) { ask.launch(permission) }
             }
         }

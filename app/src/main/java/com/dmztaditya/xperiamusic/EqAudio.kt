@@ -1,5 +1,6 @@
 package com.dmztaditya.xperiamusic
 
+import kotlinx.coroutines.flow.update
 import android.content.Context
 import android.media.AudioManager
 import android.os.Build
@@ -74,6 +75,14 @@ private fun chooseRate(am: AudioManager, rate: Int): Int {
         ?: list.maxOrNull() ?: rate
 }
 
+private fun gcd(a: Int, b: Int): Int = if (b == 0) a else gcd(b, a % b)
+
+/** Rate ganjil membuat tabel resampler raksasa (bisa kehabisan memori), jadi serahkan ke Android. */
+private fun safeRate(am: AudioManager, rate: Int): Int {
+    val out = chooseRate(am, rate)
+    return if (out > 0 && rate > 0 && out / gcd(out, rate) <= 1280) out else rate
+}
+
 /** PCM apa pun masuk, float 32-bit keluar: JamesDSP, lalu resampler bila perlu. */
 class NativeProcessor : BaseAudioProcessor() {
     var outRate = 48000
@@ -139,7 +148,7 @@ class EqSink(context: Context, delegate: AudioSink) : ForwardingAudioSink(delega
             super.configure(inputFormat, specifiedBufferSize, outputChannels)
             return
         }
-        val out = chooseRate(am, inputFormat.sampleRate)
+        val out = safeRate(am, inputFormat.sampleRate)
         val next = listOf(inputFormat.sampleRate, inputFormat.channelCount, inputFormat.pcmEncoding, out)
         if (next != key) { // format sama: pertahankan mesin agar gapless
             processor.outRate = out
@@ -149,7 +158,7 @@ class EqSink(context: Context, delegate: AudioSink) : ForwardingAudioSink(delega
             processor.flush()
             key = next
         }
-        EngineStatus.state.value = EngineStatus.state.value.copy(
+        EngineStatus.state.update { it.copy(
             decoded = when (inputFormat.pcmEncoding) {
                 C.ENCODING_PCM_16BIT -> "16-bit integer"
                 C.ENCODING_PCM_24BIT -> "24-bit integer"
@@ -158,7 +167,7 @@ class EqSink(context: Context, delegate: AudioSink) : ForwardingAudioSink(delega
             },
             inRate = inputFormat.sampleRate, outRate = out,
             dacRates = findUsbDac(am)?.sampleRates?.joinToString()?.ifEmpty { "tidak dilaporkan" } ?: "-"
-        )
+        ) }
         super.configure(
             inputFormat.buildUpon().setPcmEncoding(C.ENCODING_PCM_FLOAT).setSampleRate(out).build(), 0, outputChannels
         )
@@ -184,6 +193,11 @@ class EqSink(context: Context, delegate: AudioSink) : ForwardingAudioSink(delega
         pending = null
         if (active) processor.flush()
         super.flush()
+    }
+
+    override fun release() {
+        processor.reset() // bebaskan mesin native saat pemutar dilepas
+        super.release()
     }
 
     override fun reset() {

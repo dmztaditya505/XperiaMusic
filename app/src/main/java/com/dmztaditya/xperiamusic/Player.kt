@@ -72,7 +72,6 @@ fun NowPlaying(vm: PlayerViewModel, close: () -> Unit, search: () -> Unit, queue
     val first by animateColorAsState(tone(palette?.getVibrantColor(palette.getDominantColor(fallback)) ?: fallback), label = "a")
     val second by animateColorAsState(tone(palette?.getMutedColor(palette.getDominantColor(fallback)) ?: fallback), label = "b")
     val output by AudioStatus.state.collectAsState()
-    var drag by remember(song.id) { mutableStateOf<Float?>(null) }
     val route = when {
         output.directBits > 0 -> "USB DAC Direct (${output.directBits}-bit)"
         output.usbName != null -> "USB DAC (lewat mixer Android)"
@@ -113,19 +112,7 @@ fun NowPlaying(vm: PlayerViewModel, close: () -> Unit, search: () -> Unit, queue
                 Modifier.padding(horizontal = 16.dp), fontSize = 12.sp, textAlign = TextAlign.Center
             )
             vm.error?.let { Text(it, fontSize = 12.sp) }
-            val total = song.durationMs.coerceAtLeast(1)
-            val shown = drag ?: (vm.position.toFloat() / total).coerceIn(0f, 1f)
-            Slider(
-                value = shown,
-                onValueChange = { drag = it },
-                onValueChangeFinished = { drag?.let { vm.seek((it * total).toLong()) }; drag = null },
-                colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Color.White, inactiveTrackColor = Color(0x55FFFFFF)),
-                modifier = Modifier.padding(horizontal = 16.dp)
-            )
-            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(time((shown * total).toLong()), fontSize = 12.sp)
-                Text(time(song.durationMs), fontSize = 12.sp)
-            }
+            SeekBar(vm, song)
             Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = { vm.toggleShuffle() }) {
                     Icon(Icons.Rounded.Shuffle, "Acak", tint = if (vm.shuffle) Color.White else Color(0x66FFFFFF))
@@ -141,5 +128,24 @@ fun NowPlaying(vm: PlayerViewModel, close: () -> Unit, search: () -> Unit, queue
                 }
             }
         }
+    }
+}
+
+// Dipisah agar pembaruan posisi tiap 500 ms tidak menyusun ulang seluruh layar
+@Composable
+private fun SeekBar(vm: PlayerViewModel, song: Song) {
+    var drag by remember(song.id) { mutableStateOf<Float?>(null) }
+    val total = song.durationMs.coerceAtLeast(1)
+    val shown = drag ?: (vm.position.toFloat() / total).coerceIn(0f, 1f)
+    Slider(
+        value = shown,
+        onValueChange = { drag = it },
+        onValueChangeFinished = { drag?.let { vm.seek((it * total).toLong()) }; drag = null },
+        colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Color.White, inactiveTrackColor = Color(0x55FFFFFF)),
+        modifier = Modifier.padding(horizontal = 16.dp)
+    )
+    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(time((shown * total).toLong()), fontSize = 12.sp)
+        Text(time(song.durationMs), fontSize = 12.sp)
     }
 }

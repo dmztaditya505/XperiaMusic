@@ -1,4 +1,6 @@
 #include <jni.h>
+#include <algorithm>
+#include <exception>
 #include <atomic>
 #include <cmath>
 #include <csignal>
@@ -59,11 +61,12 @@ struct Chain {
     std::vector<float> work, resampled;
     std::minstd_rand rng{12345};
     Clarity clarity;
+    bool broken = false;
     ~Chain() { jd_destroy(dsp); jd_destroy(tube); }
 };
 
 float readSample(const uint8_t* p, int bytes, bool isFloat) {
-    if (isFloat) { float f; std::memcpy(&f, p, 4); return std::isfinite(f) ? f : 0.0f; }
+    if (isFloat) { float f; std::memcpy(&f, p, 4); return std::isfinite(f) ? std::max(-8.0f, std::min(8.0f, f)) : 0.0f; }
     if (bytes == 2) { int16_t v; std::memcpy(&v, p, 2); return v / 32768.0f; }
     if (bytes == 3) return (p[0] | (p[1] << 8) | (static_cast<int8_t>(p[2]) * 65536)) / 8388608.0f;
     int32_t v; std::memcpy(&v, p, 4); return static_cast<float>(v / 2147483648.0);
@@ -123,8 +126,10 @@ JNI(void, setTrim)(JNIEnv* env, jobject, jfloatArray values) {
 
 JNI(jlong, create)(JNIEnv*, jobject, jint in, jint out, jint channels) {
     std::lock_guard<std::mutex> lock(gLock);
+    if (in <= 0 || out <= 0 || channels < 1 || channels > 8) return 0;
     gStage = "membuat mesin";
-    auto* c = new Chain();
+    try {
+    auto c = std::make_unique<Chain>();
     c->in = in;
     c->out = out;
     c->channels = channels;
@@ -136,7 +141,11 @@ JNI(jlong, create)(JNIEnv*, jobject, jint in, jint out, jint channels) {
     c->clarity.init(in, channels);
     if (in != out) c->resampler = std::make_unique<Resampler>(in, out, channels);
     gStage = "diam";
-    return reinterpret_cast<jlong>(c);
+    return reinterpret_cast<jlong>(c.release());
+    } catch (const std::exception&) {
+        gStage = "diam";
+        return 0;  // kehabisan memori: jangan menjatuhkan aplikasi
+    }
 }
 
 JNI(void, release)(JNIEnv*, jobject, jlong handle) {
@@ -161,6 +170,23 @@ JNI(jint, process)(JNIEnv* env, jobject, jlong handle, jobject input, jint offse
     if (need > env->GetDirectBufferCapacity(input)) return 0;
     in += offset;
     const int ch = c->channels;
+    if (c->broken) {  // blok sebelumnya menghasilkan NaN/Inf: mulai dari keadaan bersih
+        jd_destroy(c->dsp);
+        jd_destroy(c->tube);
+        c->dsp = ch <= 2 ? jd_create(c->in, 0) : nullptr;
+        c->tube = ch <= 2 ? jd_create(c->in, 1) : nullptr;
+        c->extras = Extras();
+        c->extras.init(c->in, ch, 0);
+        c->spatial = Spatial();
+        c->spatial.init(c->in, ch);
+        c->clarity = Clarity();
+        c->clarity.init(c->in, ch);
+        c->trim = Trim();
+        c->trim.init(c->in);
+        if (c->resampler) c->resampler->reset();
+        gLufsGain.store(0);
+        c->broken = false;
+    }
     const int capacity = static_cast<int>(env->GetDirectBufferCapacity(output) / (4 * ch));
     c->work.resize(static_cast<size_t>(frames) * ch);
     for (int i = 0; i < frames * ch; i++) c->work[i] = readSample(in + i * bytes, bytes, isFloat);
@@ -206,7 +232,7 @@ JNI(jint, process)(JNIEnv* env, jobject, jlong handle, jobject input, jint offse
         };
         // Urutan: DC blocker, LUFS, EQ + Auto Bass, ViPER Bass, Psychoacoustic, Vacuum Tube
         if (c->extras.pre(c->work.data(), frames, extra, any)) changed = true;
-        gLufsGain.store(static_cast<float>(c->extras.gain()));
+        if (std::isfinite(c->extras.gain())) gLufsGain.store(static_cast<float>(c->extras.gain()));
         if (c->trim.preamp(c->work.data(), frames, ch)) changed = true;  // setelah DC blocker, sebelum EQ
         engine(c->dsp, eqOnly);
         if (c->extras.bass(c->work.data(), frames, extra)) changed = true;
@@ -238,6 +264,9 @@ JNI(jint, process)(JNIEnv* env, jobject, jlong handle, jobject input, jint offse
             const float noise = (static_cast<float>(c->rng()) - static_cast<float>(c->rng())) * scale;
             out[i] = (changed ? softClip(out[i]) : out[i]) + noise;
         }
+    }
+    for (int i = 0; i < n * ch; i++) {
+        if (!std::isfinite(out[i])) { out[i] = 0; c->broken = true; }
     }
     gStage = "diam";
     return n;

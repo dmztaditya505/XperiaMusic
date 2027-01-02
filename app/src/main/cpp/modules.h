@@ -139,6 +139,7 @@ public:
                     double* z = zPsy[c][0];
                     const double b = exLp.run(z + 4, exLp.run(z + 2, exHp.run(z, y)));
                     env[c] = std::max(std::fabs(b), env[c] * release);
+                    if (env[c] < 1e-30) env[c] = 0;
                     const double u = env[c] > 1e-9 ? std::max(-1.0, std::min(1.0, b / env[c])) : 0;
                     double h = env[c] * (0.7 * (2 * u * u - 1) + 0.4 * (4 * u * u * u - 3 * u));
                     h = outLp.run(z + 10, outLp.run(z + 8, outHp.run(z + 6, h)));
