@@ -22,6 +22,7 @@ object NativeEq {
     external fun setGains(gains: FloatArray)
     external fun setClarity(mode: Int, level: Float)
     external fun setExtras(values: FloatArray)
+    external fun setSpatial(values: FloatArray)
     external fun create(inRate: Int, outRate: Int, channels: Int): Long
     external fun process(handle: Long, input: ByteBuffer, offset: Int, output: ByteBuffer, frames: Int, bytes: Int, isFloat: Boolean): Int
     external fun release(handle: Long)

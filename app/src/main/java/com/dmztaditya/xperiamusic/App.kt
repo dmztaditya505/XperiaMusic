@@ -214,7 +214,7 @@ private fun HiResCard(vm: PlayerViewModel, output: OutputState) {
     }
     val song = vm.current
     val direct = output.directBits > 0
-    val dsp = !direct && (eq.tube || eq.gains.any { it != 0f } || (eq.clarity && eq.clarityLevel > 0f) || eq.bass || eq.psy || eq.lufs)
+    val dsp = !direct && (eq.tube || eq.gains.any { it != 0f } || (eq.clarity && eq.clarityLevel > 0f) || eq.bass || eq.psy || eq.lufs || eq.crossfeed || eq.dac)
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("Hi-Res Audio Engine")
@@ -311,5 +311,23 @@ private fun ExtraCards(eq: EqSettings) {
     }
     EffectCard("LUFS Targeting (Loudness Konsisten)", eq.lufs, { Eq.update(true) { copy(lufs = it) } }) {
         Level("Target: ${"%.1f".format(eq.lufsTarget)} LUFS", eq.lufsTarget, -23f..-9f, eq.lufs) { v -> Eq.update { copy(lufsTarget = v) } }
+    }
+    EffectCard("DAC Digital Filter (Karakter Transien)", eq.dac, { Eq.update(true) { copy(dac = it) } }) {
+        Choices(listOf("Sharp Linear", "Slow Minimum Phase"), eq.dacMode, eq.dac) { Eq.update(true) { copy(dacMode = it) } }
+    }
+    EffectCard("BS2B Crossfeed (Akustik Speaker di Headphone)", eq.crossfeed, { Eq.update(true) { copy(crossfeed = it) } }) {
+        Choices(
+            listOf("Default / Chu Moy (700 Hz, 4,5 dB)", "J. Meier (650 Hz, 9,5 dB)", "Subtle Studio (700 Hz, 3 dB)"),
+            eq.crossfeedPreset, eq.crossfeed
+        ) { Eq.update(true) { copy(crossfeedPreset = it) } }
+    }
+}
+
+@Composable
+private fun Choices(names: List<String>, selected: Int, on: Boolean, choose: (Int) -> Unit) {
+    Column {
+        names.forEachIndexed { i, name ->
+            FilterChip(selected = selected == i, enabled = on, onClick = { choose(i) }, label = { Text(name) })
+        }
     }
 }

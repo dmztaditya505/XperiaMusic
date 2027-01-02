@@ -37,9 +37,14 @@ data class EqSettings(
     val clarity: Boolean = false, val clarityMode: Int = 0, val clarityLevel: Float = 35f,
     val bass: Boolean = false, val bassMode: Int = 0, val bassCut: Float = 60f, val bassGain: Float = 4f,
     val psy: Boolean = false, val psyLevel: Float = 40f,
-    val lufs: Boolean = false, val lufsTarget: Float = -14f
+    val lufs: Boolean = false, val lufsTarget: Float = -14f,
+    val crossfeed: Boolean = false, val crossfeedPreset: Int = 0,
+    val dac: Boolean = false, val dacMode: Int = 0
 ) {
-    val active get() = preset != EQ_OFF || tube || clarity || bass || psy || lufs
+    val active get() = preset != EQ_OFF || tube || clarity || bass || psy || lufs || crossfeed || dac
+    val spatial: FloatArray get() = floatArrayOf(
+        if (crossfeed) 1f else 0f, crossfeedPreset.toFloat(), if (dac) 1f else 0f, dacMode.toFloat()
+    )
     val extras: FloatArray get() = floatArrayOf(
         if (bass) 1f else 0f, bassMode.toFloat(), bassCut, bassGain,
         if (psy) 1f else 0f, psyLevel / 100f, if (lufs) 1f else 0f, lufsTarget
@@ -69,6 +74,10 @@ object Eq {
     private val psyLevelKey = floatPreferencesKey("psy_level")
     private val lufsKey = booleanPreferencesKey("lufs")
     private val lufsTargetKey = floatPreferencesKey("lufs_target")
+    private val crossfeedKey = booleanPreferencesKey("crossfeed")
+    private val crossfeedPresetKey = intPreferencesKey("crossfeed_preset")
+    private val dacKey = booleanPreferencesKey("dac_filter")
+    private val dacModeKey = intPreferencesKey("dac_filter_mode")
     private var loaded = false
     private var touched = false
     private var app: Context? = null
@@ -88,7 +97,9 @@ object Eq {
                     saved[clarityKey] ?: false, saved[clarityModeKey] ?: 0, saved[clarityLevelKey] ?: 35f,
                     saved[bassKey] ?: false, saved[bassModeKey] ?: 0, saved[bassCutKey] ?: 60f, saved[bassGainKey] ?: 4f,
                     saved[psyKey] ?: false, saved[psyLevelKey] ?: 40f,
-                    saved[lufsKey] ?: false, saved[lufsTargetKey] ?: -14f
+                    saved[lufsKey] ?: false, saved[lufsTargetKey] ?: -14f,
+                    saved[crossfeedKey] ?: false, saved[crossfeedPresetKey] ?: 0,
+                    saved[dacKey] ?: false, saved[dacModeKey] ?: 0
                 )
             )
         }
@@ -97,6 +108,7 @@ object Eq {
     private fun apply(settings: EqSettings) {
         NativeEq.setGains(settings.params)
         NativeEq.setExtras(settings.extras)
+        NativeEq.setSpatial(settings.spatial)
         NativeEq.setClarity(settings.clarityMode, if (settings.clarity) settings.clarityLevel / 100f else 0f)
         state.value = settings
     }
@@ -169,6 +181,10 @@ object Eq {
                     it[psyLevelKey] = s.psyLevel
                     it[lufsKey] = s.lufs
                     it[lufsTargetKey] = s.lufsTarget
+                    it[crossfeedKey] = s.crossfeed
+                    it[crossfeedPresetKey] = s.crossfeedPreset
+                    it[dacKey] = s.dac
+                    it[dacModeKey] = s.dacMode
                 }
             }
         }
