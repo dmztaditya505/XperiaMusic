@@ -14,6 +14,7 @@
 #include "clarity.h"
 #include "modules.h"
 #include "spatial.h"
+#include "trim.h"
 #include "jdsp_engine.h"
 #include "resampler.h"
 
@@ -22,6 +23,7 @@ std::atomic<float> gParam[7]{{0}, {0}, {0}, {0}, {0}, {0}, {-1}};
 std::mutex gLock;
 std::mutex gExtraLock;  // hanya untuk menyalin parameter, tidak menahan audio
 ExtraParams gExtra;
+TrimParams gTrim;  // dilindungi gExtraLock
 SpatialParams gSpatial;  // dilindungi gExtraLock
 std::atomic<float> gLufsGain{0};  // gain terakhir, agar mulus antar-lagu
 std::atomic<int> gClarityMode{0};
@@ -51,6 +53,7 @@ struct Chain {
     void* tube;
     Extras extras;
     Spatial spatial;
+    Trim trim;
     std::unique_ptr<Resampler> resampler;
     int in, out, channels;
     std::vector<float> work, resampled;
@@ -111,6 +114,13 @@ JNI(void, setSpatial)(JNIEnv* env, jobject, jfloatArray values) {
     gSpatial = {v[0], v[1], v[2], v[3]};
 }
 
+JNI(void, setTrim)(JNIEnv* env, jobject, jfloatArray values) {
+    jfloat v[3];
+    env->GetFloatArrayRegion(values, 0, 3, v);
+    std::lock_guard<std::mutex> lock(gExtraLock);
+    gTrim = {v[0], v[1], v[2]};
+}
+
 JNI(jlong, create)(JNIEnv*, jobject, jint in, jint out, jint channels) {
     std::lock_guard<std::mutex> lock(gLock);
     gStage = "membuat mesin";
@@ -122,6 +132,7 @@ JNI(jlong, create)(JNIEnv*, jobject, jint in, jint out, jint channels) {
     c->tube = channels <= 2 ? jd_create(in, 1) : nullptr;
     c->extras.init(in, channels, gLufsGain.load());
     c->spatial.init(in, channels);
+    c->trim.init(in);
     c->clarity.init(in, channels);
     if (in != out) c->resampler = std::make_unique<Resampler>(in, out, channels);
     gStage = "diam";
@@ -156,10 +167,13 @@ JNI(jint, process)(JNIEnv* env, jobject, jlong handle, jobject input, jint offse
 
     bool changed = false;
     SpatialParams spatial;
+    TrimParams trim;
     {
         std::lock_guard<std::mutex> params(gExtraLock);
         spatial = gSpatial;
+        trim = gTrim;
     }
+    c->trim.set(trim);
     if (c->dsp) {
         gStage = "DSP";
         ExtraParams extra;
@@ -170,7 +184,8 @@ JNI(jint, process)(JNIEnv* env, jobject, jlong handle, jobject input, jint offse
         float p[7];
         for (int i = 0; i < 7; i++) p[i] = gParam[i].load();
         bool any = p[6] >= 0 || extra.viperOn > 0 || extra.psyOn > 0 || extra.lufsOn > 0 || gClarityLevel.load() > 0 ||
-                   spatial.crossfeed > 0 || spatial.dac > 0;
+                   spatial.crossfeed > 0 || spatial.dac > 0 ||
+                   (trim.on > 0 && (trim.preampDb != 0 || trim.balance != 0));
         for (int i = 0; i < 6; i++) any = any || p[i] != 0;
         const float eqOnly[7] = {p[0], p[1], p[2], p[3], p[4], p[5], -1};
         const float tubeOnly[7] = {0, 0, 0, 0, 0, 0, p[6]};
@@ -192,6 +207,7 @@ JNI(jint, process)(JNIEnv* env, jobject, jlong handle, jobject input, jint offse
         // Urutan: DC blocker, LUFS, EQ + Auto Bass, ViPER Bass, Psychoacoustic, Vacuum Tube
         if (c->extras.pre(c->work.data(), frames, extra, any)) changed = true;
         gLufsGain.store(static_cast<float>(c->extras.gain()));
+        if (c->trim.preamp(c->work.data(), frames, ch)) changed = true;  // setelah DC blocker, sebelum EQ
         engine(c->dsp, eqOnly);
         if (c->extras.bass(c->work.data(), frames, extra)) changed = true;
         engine(c->tube, tubeOnly);
@@ -203,6 +219,9 @@ JNI(jint, process)(JNIEnv* env, jobject, jlong handle, jobject input, jint offse
 
     gStage = "crossfeed dan DAC filter";
     if (c->spatial.process(c->work.data(), frames, spatial)) changed = true;
+
+    // Balance: setelah crossfeed dan DAC filter, sebelum limiter
+    if (c->trim.balance(c->work.data(), frames, ch)) changed = true;
 
     int n = std::min(frames, capacity);
     if (c->resampler) {

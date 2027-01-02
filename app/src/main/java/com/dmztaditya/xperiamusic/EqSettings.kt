@@ -39,9 +39,11 @@ data class EqSettings(
     val psy: Boolean = false, val psyLevel: Float = 40f,
     val lufs: Boolean = false, val lufsTarget: Float = -14f,
     val crossfeed: Boolean = false, val crossfeedPreset: Int = 0,
-    val dac: Boolean = false, val dacMode: Int = 0
+    val dac: Boolean = false, val dacMode: Int = 0,
+    val trim: Boolean = false, val preamp: Float = 0f, val balance: Float = 0f
 ) {
-    val active get() = preset != EQ_OFF || tube || clarity || bass || psy || lufs || crossfeed || dac
+    val active get() = preset != EQ_OFF || tube || clarity || bass || psy || lufs || crossfeed || dac || trim
+    val trimValues: FloatArray get() = floatArrayOf(if (trim) 1f else 0f, preamp, balance / 100f)
     val spatial: FloatArray get() = floatArrayOf(
         if (crossfeed) 1f else 0f, crossfeedPreset.toFloat(), if (dac) 1f else 0f, dacMode.toFloat()
     )
@@ -78,6 +80,9 @@ object Eq {
     private val crossfeedPresetKey = intPreferencesKey("crossfeed_preset")
     private val dacKey = booleanPreferencesKey("dac_filter")
     private val dacModeKey = intPreferencesKey("dac_filter_mode")
+    private val trimKey = booleanPreferencesKey("trim")
+    private val preampKey = floatPreferencesKey("preamp")
+    private val balanceKey = floatPreferencesKey("balance")
     private var loaded = false
     private var touched = false
     private var app: Context? = null
@@ -99,7 +104,8 @@ object Eq {
                     saved[psyKey] ?: false, saved[psyLevelKey] ?: 40f,
                     saved[lufsKey] ?: false, saved[lufsTargetKey] ?: -14f,
                     saved[crossfeedKey] ?: false, saved[crossfeedPresetKey] ?: 0,
-                    saved[dacKey] ?: false, saved[dacModeKey] ?: 0
+                    saved[dacKey] ?: false, saved[dacModeKey] ?: 0,
+                    saved[trimKey] ?: false, saved[preampKey] ?: 0f, saved[balanceKey] ?: 0f
                 )
             )
         }
@@ -109,6 +115,7 @@ object Eq {
         NativeEq.setGains(settings.params)
         NativeEq.setExtras(settings.extras)
         NativeEq.setSpatial(settings.spatial)
+        NativeEq.setTrim(settings.trimValues)
         NativeEq.setClarity(settings.clarityMode, if (settings.clarity) settings.clarityLevel / 100f else 0f)
         state.value = settings
     }
@@ -185,6 +192,9 @@ object Eq {
                     it[crossfeedPresetKey] = s.crossfeedPreset
                     it[dacKey] = s.dac
                     it[dacModeKey] = s.dacMode
+                    it[trimKey] = s.trim
+                    it[preampKey] = s.preamp
+                    it[balanceKey] = s.balance
                 }
             }
         }

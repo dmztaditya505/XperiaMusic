@@ -214,7 +214,7 @@ private fun HiResCard(vm: PlayerViewModel, output: OutputState) {
     }
     val song = vm.current
     val direct = output.directBits > 0
-    val dsp = !direct && (eq.tube || eq.gains.any { it != 0f } || (eq.clarity && eq.clarityLevel > 0f) || eq.bass || eq.psy || eq.lufs || eq.crossfeed || eq.dac)
+    val dsp = !direct && (eq.tube || eq.gains.any { it != 0f } || (eq.clarity && eq.clarityLevel > 0f) || eq.bass || eq.psy || eq.lufs || eq.crossfeed || eq.dac || (eq.trim && (eq.preamp != 0f || eq.balance != 0f)))
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("Hi-Res Audio Engine")
@@ -321,6 +321,7 @@ private fun ExtraCards(eq: EqSettings) {
             eq.crossfeedPreset, eq.crossfeed
         ) { Eq.update(true) { copy(crossfeedPreset = it) } }
     }
+    TrimCard(eq)
 }
 
 @Composable
@@ -328,6 +329,27 @@ private fun Choices(names: List<String>, selected: Int, on: Boolean, choose: (In
     Column {
         names.forEachIndexed { i, name ->
             FilterChip(selected = selected == i, enabled = on, onClick = { choose(i) }, label = { Text(name) })
+        }
+    }
+}
+
+@Composable
+private fun TrimCard(eq: EqSettings) {
+    EffectCard("Pre-Amp & Keseimbangan Stereo (L/R Balance)", eq.trim, { Eq.update(true) { copy(trim = it) } }) {
+        TextButton(onClick = { Eq.update(true) { copy(preamp = 0f, balance = 0f) } }, modifier = Modifier.align(Alignment.End)) {
+            Text("Reset ke 0")
+        }
+        Level("Pre-Amp: ${"%+.1f".format(eq.preamp)} dB", eq.preamp, -12f..12f, eq.trim) { v ->
+            Eq.update { copy(preamp = kotlin.math.round(v * 2f) / 2f) }
+        }
+        val percent = kotlin.math.round(eq.balance).toInt()
+        val position = when {
+            percent < 0 -> "L ${-percent}%"
+            percent > 0 -> "R $percent%"
+            else -> "Center (0%)"
+        }
+        Level("Balance: $position", eq.balance, -100f..100f, eq.trim) { v ->
+            Eq.update { copy(balance = kotlin.math.round(v)) }
         }
     }
 }
